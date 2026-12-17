@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from api.index import app as vercel_entry_app
 from teleops.main import create_app
 from teleops.storage import MemoryStorage, SqliteStorage
 
@@ -141,3 +142,10 @@ async def test_rate_limit_caps() -> None:
     blocked = await storage.check_and_increment_ai_rate_limit("hashed-ip-1")
     assert blocked.allowed is False
     assert blocked.reason == "ip_2m_cap"
+
+
+def test_vercel_rewrite_path_middleware() -> None:
+    client = TestClient(vercel_entry_app)
+    resp = client.get("/api/index.py?__vercel_path=/api/health")
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "ok"
