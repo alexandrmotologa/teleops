@@ -142,6 +142,7 @@ class HoldItemRecord(BaseModel):
     intent: IntentType
     gate_reason: GateReason
     requested_amount_usd: Decimal | None = None
+    requested_new_address: str | None = None
     financial_impact_usd: Decimal = Decimal("0.00")
     suggested_reply: str
     final_reply: str | None = None
@@ -224,6 +225,7 @@ class FsmEvaluationResult(BaseModel):
     reply_text: str
     hold_required: bool = False
     requested_amount_usd: Decimal | None = None
+    requested_new_address: str | None = None
     financial_impact_usd: Decimal = Decimal("0.00")
     updated_shipping_address: str | None = None
     updated_order_status: OrderStatus | None = None

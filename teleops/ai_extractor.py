@@ -27,8 +27,34 @@ OUT_OF_SCOPE_PATTERNS = [
 
 ORDER_ID_RE = re.compile(r"\b(ORD-\d{3,8})\b|#(\d{3,8})\b", re.IGNORECASE)
 AMOUNT_RE = re.compile(
-    r"(?:\$\s*(\d{1,5}(?:[.,]\d{1,2})?))|(?:(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:\$|usd|dollars?|bucks?)\b)",
+    r"(?:\$\s*(\d{1,5}(?:[.,]\d{1,2})?))|"
+    r"(?:(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:\$|usd|dollars?|bucks?)\b)",
     re.IGNORECASE,
+)
+BARE_REFUND_AMOUNT_RE = re.compile(
+    r"\b(?:refund|credit|reimburse|ramburs(?:are)?|retur(?:nez)?)\s+"
+    r"(?:of\s+|de\s+)?(\d{1,4}(?:[.,]\d{1,2})?)\b(?!\s*-)",
+    re.IGNORECASE,
+)
+POLICY_QUESTION_RE = re.compile(
+    r"\b(return\s+(?:policy|window)|refund\s+policy|how\s+many\s+days|"
+    r"politica\s+de\s+retur|termen(?:ul)?\s+de\s+retur|cate\s+zile)\b",
+    re.IGNORECASE,
+)
+CLAIM_INDICATORS = (
+    "cracked",
+    "broken",
+    "damaged",
+    "defective",
+    "want a refund",
+    "need a refund",
+    "request a refund",
+    "want replacement",
+    "vreau ramburs",
+    "vreau banii",
+    "spart",
+    "stricat",
+    "deteriorat",
 )
 
 REFUND_KEYWORDS = (
@@ -113,9 +139,13 @@ def _extract_order_id(text: str) -> str | None:
 
 def _extract_amount_usd(text: str) -> Decimal | None:
     match = AMOUNT_RE.search(text)
-    if not match:
-        return None
-    raw = (match.group(1) or match.group(2) or "").replace(",", ".")
+    if match:
+        raw = (match.group(1) or match.group(2) or "").replace(",", ".")
+    else:
+        bare = BARE_REFUND_AMOUNT_RE.search(text)
+        if not bare:
+            return None
+        raw = bare.group(1).replace(",", ".")
     try:
         return Decimal(raw).quantize(Decimal("0.01"))
     except InvalidOperation:
@@ -128,7 +158,7 @@ def _extract_address(text: str) -> str | None:
         return None
     candidate = match.group(1).strip(" .,:;")
     # Avoid treating short intent phrases like "my card" as a shipping address.
-    if len(candidate) < 8 or not any(ch.isdigit() for ch in candidate) and "," not in candidate:
+    if len(candidate) < 8 or (not any(ch.isdigit() for ch in candidate) and "," not in candidate):
         return None
     return candidate
 
@@ -145,6 +175,20 @@ def deterministic_extract(text: str) -> ExtractedRequest:
     lowered = text.lower()
     order_id = _extract_order_id(text)
     amount = _extract_amount_usd(text)
+
+    is_policy_question = (
+        POLICY_QUESTION_RE.search(text) is not None
+        and amount is None
+        and not any(ind in lowered for ind in CLAIM_INDICATORS)
+    )
+    if is_policy_question:
+        return ExtractedRequest(
+            intent=IntentType.GENERAL_SUPPORT,
+            order_id=order_id,
+            reason="policy_question",
+            extraction_source="deterministic",
+            confidence=0.92,
+        )
 
     if any(kw in lowered for kw in REFUND_KEYWORDS):
         return ExtractedRequest(

@@ -180,6 +180,8 @@
             </div>
             <div class="webhook-info">
               <dl class="kv-list">
+                <dt>Active Workspace Session</dt>
+                <dd><code id="sessionKeyValue">...</code></dd>
                 <dt>Webhook Route</dt>
                 <dd><code>POST /api/telegram/webhook</code></dd>
                 <dt>Auth Header</dt>
@@ -189,6 +191,16 @@
                 <dt>Gemini Server Key</dt>
                 <dd id="webhookGeminiStatus">Checking...</dd>
               </dl>
+              <form id="webhookTestForm" class="webhook-form">
+                <div class="field-group">
+                  <label for="webhookTestInput">Simulated Telegram Update Message</label>
+                  <textarea id="webhookTestInput" rows="2" maxlength="1500" required>Order #ORD-9910 monitor cracked, refund $140</textarea>
+                </div>
+                <div class="action-row">
+                  <button type="submit" id="sendWebhookTestBtn" class="btn btn-primary">Simulate Telegram Update</button>
+                </div>
+              </form>
+              <pre id="webhookTestOutput" class="webhook-json-preview" hidden></pre>
               <div class="webhook-note">
                 <p>When <code>TELEGRAM_BOT_TOKEN</code> is configured, real Telegram messages and inline keyboard callbacks sync into this exact queue alongside the web simulator.</p>
               </div>

@@ -68,8 +68,13 @@
     orderLedgerBody: document.getElementById("orderLedgerBody"),
     exportCsvLink: document.getElementById("exportCsvLink"),
     auditLogList: document.getElementById("auditLogList"),
+    sessionKeyValue: document.getElementById("sessionKeyValue"),
     webhookBotStatus: document.getElementById("webhookBotStatus"),
     webhookGeminiStatus: document.getElementById("webhookGeminiStatus"),
+    webhookTestForm: document.getElementById("webhookTestForm"),
+    webhookTestInput: document.getElementById("webhookTestInput"),
+    sendWebhookTestBtn: document.getElementById("sendWebhookTestBtn"),
+    webhookTestOutput: document.getElementById("webhookTestOutput"),
     openPolicyBtn: document.getElementById("openPolicyBtn"),
     resetDemoBtn: document.getElementById("resetDemoBtn"),
     policyModal: document.getElementById("policyModal"),
@@ -139,14 +144,31 @@
     );
   }
 
+  function formatCap(val) {
+    const num = Number(val);
+    return Number.isInteger(num) ? String(num) : num.toFixed(2);
+  }
+
   function getSelectedHold() {
     if (!state.workspace) return null;
     const holds = state.workspace.hold_queue || [];
+    const activeThread = getActiveThread();
     if (state.selectedHoldId) {
       const found = holds.find((h) => h.id === state.selectedHoldId);
       if (found) return found;
     }
-    return holds.find((h) => h.status === "PENDING") || holds[0] || null;
+    if (activeThread) {
+      const activePending = holds.find(
+        (h) => h.thread_id === activeThread.id && h.status === "PENDING"
+      );
+      if (activePending) return activePending;
+    }
+    const anyPending = holds.find((h) => h.status === "PENDING");
+    if (anyPending) return anyPending;
+    if (activeThread) {
+      return holds.find((h) => h.thread_id === activeThread.id) || null;
+    }
+    return null;
   }
 
   function renderPersonaDropdown() {
@@ -495,7 +517,7 @@
     renderFsmBar(fsmDisplay);
 
     const p = state.workspace.policy;
-    els.policySummaryChip.textContent = `Cap $${Number(p.auto_approve_max_usd).toFixed(0)} / ${p.within_return_window_days}d`;
+    els.policySummaryChip.textContent = `Cap $${formatCap(p.auto_approve_max_usd)} / ${p.within_return_window_days}d`;
 
     renderHoldQueue();
     renderOrderContextCard(selectedHold, activeThread);
@@ -529,6 +551,9 @@
 
   function renderAudit() {
     if (!state.workspace) return;
+    if (els.sessionKeyValue) {
+      els.sessionKeyValue.textContent = state.sessionKey;
+    }
     els.webhookBotStatus.textContent = state.workspace.telegram_bot_configured
       ? "Configured (Live Telegram dispatch active)"
       : "Simulator Mode (set TELEGRAM_BOT_TOKEN for live bot)";
@@ -695,6 +720,10 @@
   function bindEvents() {
     els.personaSelect.addEventListener("change", (e) => {
       state.activePersonaId = e.target.value;
+      const selected = getSelectedHold();
+      if (selected && selected.status !== "PENDING") {
+        state.selectedHoldId = null;
+      }
       renderTelegramMessages();
       renderOperatorDesk();
     });
@@ -779,6 +808,10 @@
       try {
         state.selectedHoldId = null;
         state.workspace = await apiFetch("/api/workspace/reset", { method: "POST" });
+        if (els.webhookTestOutput) {
+          els.webhookTestOutput.hidden = true;
+          els.webhookTestOutput.textContent = "";
+        }
         renderAll();
         showToast("Workspace reset to initial orders and personas.", "success");
       } catch (err) {
@@ -788,6 +821,43 @@
         els.resetDemoBtn.disabled = false;
       }
     });
+
+    if (els.webhookTestForm) {
+      els.webhookTestForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const text = els.webhookTestInput.value.trim();
+        if (!text || state.busy) return;
+        state.busy = true;
+        els.sendWebhookTestBtn.disabled = true;
+        els.sendWebhookTestBtn.textContent = "Dispatching...";
+        try {
+          const res = await apiFetch("/api/telegram/simulate-webhook", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              chat_id: "tg_webhook_sim_901",
+              customer_id: "tg_webhook_sim_901",
+              customer_name: "Telegram Webhook Tester",
+              customer_handle: "@tg_webhook_sim",
+              message: text,
+            }),
+          });
+          if (res.result && res.result.hold_item && res.result.hold_item.id) {
+            state.selectedHoldId = res.result.hold_item.id;
+          }
+          await refreshWorkspace();
+          els.webhookTestOutput.hidden = false;
+          els.webhookTestOutput.textContent = JSON.stringify(res, null, 2);
+          showToast("Simulated Telegram Update processed via webhook pipeline.", "success");
+        } catch (err) {
+          showToast(err.message, "error");
+        } finally {
+          state.busy = false;
+          els.sendWebhookTestBtn.disabled = false;
+          els.sendWebhookTestBtn.textContent = "Simulate Telegram Update";
+        }
+      });
+    }
   }
 
   bindEvents();

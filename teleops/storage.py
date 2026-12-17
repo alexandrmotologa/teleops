@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sqlite3
@@ -116,6 +117,7 @@ def _to_hold_record(row: dict[str, Any]) -> HoldItemRecord:
         intent=IntentType(row["intent"]),
         gate_reason=GateReason(row["gate_reason"]),
         requested_amount_usd=Decimal(str(req_amt)) if req_amt is not None else None,
+        requested_new_address=row.get("requested_new_address"),
         financial_impact_usd=Decimal(str(row.get("financial_impact_usd", "0.00"))),
         suggested_reply=row["suggested_reply"],
         final_reply=row.get("final_reply"),
@@ -209,9 +211,11 @@ class StorageBackend(Protocol):
         intent: IntentType,
         gate_reason: GateReason,
         requested_amount_usd: Decimal | None,
+        requested_new_address: str | None,
         financial_impact_usd: Decimal,
         suggested_reply: str,
     ) -> HoldItemRecord: ...
+    async def has_pending_hold_for_chat(self, workspace_id: str, chat_id: str) -> bool: ...
     async def get_hold_item(self, workspace_id: str, hold_id: str) -> HoldItemRecord | None: ...
     async def resolve_hold_item(
         self,
@@ -499,6 +503,7 @@ class MemoryStorage:
         intent: IntentType,
         gate_reason: GateReason,
         requested_amount_usd: Decimal | None,
+        requested_new_address: str | None,
         financial_impact_usd: Decimal,
         suggested_reply: str,
     ) -> HoldItemRecord:
@@ -515,6 +520,7 @@ class MemoryStorage:
             "requested_amount_usd": (
                 f"{requested_amount_usd:.2f}" if requested_amount_usd is not None else None
             ),
+            "requested_new_address": requested_new_address,
             "financial_impact_usd": f"{financial_impact_usd:.2f}",
             "suggested_reply": suggested_reply,
             "final_reply": None,
@@ -526,6 +532,17 @@ class MemoryStorage:
         }
         self.holds.setdefault(workspace_id, []).append(row)
         return _to_hold_record(row)
+
+    async def has_pending_hold_for_chat(self, workspace_id: str, chat_id: str) -> bool:
+        thread_ids = {
+            t["id"] for t in self.threads.get(workspace_id, []) if t["chat_id"] == chat_id
+        }
+        if not thread_ids:
+            return False
+        return any(
+            h["status"] == "PENDING" and h["thread_id"] in thread_ids
+            for h in self.holds.get(workspace_id, [])
+        )
 
     async def get_hold_item(self, workspace_id: str, hold_id: str) -> HoldItemRecord | None:
         for row in self.holds.get(workspace_id, []):
@@ -716,6 +733,7 @@ class SqliteStorage:
                   intent text not null,
                   gate_reason text not null,
                   requested_amount_usd text,
+                  requested_new_address text,
                   financial_impact_usd text not null,
                   suggested_reply text not null,
                   final_reply text,
@@ -743,6 +761,12 @@ class SqliteStorage:
                 );
                 """
             )
+            cols = {
+                row["name"]
+                for row in conn.execute("pragma table_info(teleops_hold_queue)").fetchall()
+            }
+            if "requested_new_address" not in cols:
+                conn.execute("alter table teleops_hold_queue add column requested_new_address text")
 
     async def ensure_workspace(self, session_key: str) -> dict[str, Any]:
         with self._connect() as conn:
@@ -1125,6 +1149,7 @@ class SqliteStorage:
         intent: IntentType,
         gate_reason: GateReason,
         requested_amount_usd: Decimal | None,
+        requested_new_address: str | None,
         financial_impact_usd: Decimal,
         suggested_reply: str,
     ) -> HoldItemRecord:
@@ -1135,9 +1160,9 @@ class SqliteStorage:
                 """
                 insert into teleops_hold_queue
                 (id, workspace_id, thread_id, message_id, order_id, customer_name, customer_handle,
-                 intent, gate_reason, requested_amount_usd, financial_impact_usd, suggested_reply,
-                 status, created_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+                 intent, gate_reason, requested_amount_usd, requested_new_address,
+                 financial_impact_usd, suggested_reply, status, created_at)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
                 """,
                 (
                     hid,
@@ -1150,6 +1175,7 @@ class SqliteStorage:
                     intent.value,
                     gate_reason.value,
                     f"{requested_amount_usd:.2f}" if requested_amount_usd is not None else None,
+                    requested_new_address,
                     f"{financial_impact_usd:.2f}",
                     suggested_reply,
                     now_iso,
@@ -1157,6 +1183,19 @@ class SqliteStorage:
             )
             row = conn.execute("select * from teleops_hold_queue where id = ?", (hid,)).fetchone()
             return _to_hold_record(dict(row))
+
+    async def has_pending_hold_for_chat(self, workspace_id: str, chat_id: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                select 1 from teleops_hold_queue h
+                join teleops_threads t on t.id = h.thread_id
+                where h.workspace_id = ? and t.chat_id = ? and h.status = 'PENDING'
+                limit 1
+                """,
+                (workspace_id, chat_id),
+            ).fetchone()
+            return row is not None
 
     async def get_hold_item(self, workspace_id: str, hold_id: str) -> HoldItemRecord | None:
         with self._connect() as conn:
@@ -1454,35 +1493,37 @@ class SupabaseStorage:
     ) -> WorkspaceStateResponse:
         ws = await self.ensure_workspace(session_key)
         ws_id = ws["id"]
-        orders_raw = await self._request(
-            "GET",
-            "teleops_orders",
-            params={"workspace_id": f"eq.{ws_id}", "select": "*", "order": "order_id.asc"},
-        )
-        threads_raw = await self._request(
-            "GET",
-            "teleops_threads",
-            params={"workspace_id": f"eq.{ws_id}", "select": "*", "order": "updated_at.desc"},
-        )
-        messages_raw = await self._request(
-            "GET",
-            "teleops_messages",
-            params={"workspace_id": f"eq.{ws_id}", "select": "*", "order": "created_at.asc"},
-        )
-        holds_raw = await self._request(
-            "GET",
-            "teleops_hold_queue",
-            params={"workspace_id": f"eq.{ws_id}", "select": "*", "order": "created_at.desc"},
-        )
-        audits_raw = await self._request(
-            "GET",
-            "teleops_audit_log",
-            params={
-                "workspace_id": f"eq.{ws_id}",
-                "select": "*",
-                "order": "created_at.desc",
-                "limit": "80",
-            },
+        orders_raw, threads_raw, messages_raw, holds_raw, audits_raw = await asyncio.gather(
+            self._request(
+                "GET",
+                "teleops_orders",
+                params={"workspace_id": f"eq.{ws_id}", "select": "*", "order": "order_id.asc"},
+            ),
+            self._request(
+                "GET",
+                "teleops_threads",
+                params={"workspace_id": f"eq.{ws_id}", "select": "*", "order": "updated_at.desc"},
+            ),
+            self._request(
+                "GET",
+                "teleops_messages",
+                params={"workspace_id": f"eq.{ws_id}", "select": "*", "order": "created_at.asc"},
+            ),
+            self._request(
+                "GET",
+                "teleops_hold_queue",
+                params={"workspace_id": f"eq.{ws_id}", "select": "*", "order": "created_at.desc"},
+            ),
+            self._request(
+                "GET",
+                "teleops_audit_log",
+                params={
+                    "workspace_id": f"eq.{ws_id}",
+                    "select": "*",
+                    "order": "created_at.desc",
+                    "limit": "80",
+                },
+            ),
         )
         return WorkspaceStateResponse(
             session_key=session_key,
@@ -1661,6 +1702,7 @@ class SupabaseStorage:
         intent: IntentType,
         gate_reason: GateReason,
         requested_amount_usd: Decimal | None,
+        requested_new_address: str | None,
         financial_impact_usd: Decimal,
         suggested_reply: str,
     ) -> HoldItemRecord:
@@ -1679,6 +1721,7 @@ class SupabaseStorage:
                 "requested_amount_usd": (
                     f"{requested_amount_usd:.2f}" if requested_amount_usd is not None else None
                 ),
+                "requested_new_address": requested_new_address,
                 "financial_impact_usd": f"{financial_impact_usd:.2f}",
                 "suggested_reply": suggested_reply,
                 "status": "PENDING",
@@ -1686,6 +1729,33 @@ class SupabaseStorage:
             prefer="return=representation",
         )
         return _to_hold_record(rows[0])
+
+    async def has_pending_hold_for_chat(self, workspace_id: str, chat_id: str) -> bool:
+        threads = await self._request(
+            "GET",
+            "teleops_threads",
+            params={
+                "workspace_id": f"eq.{workspace_id}",
+                "chat_id": f"eq.{chat_id}",
+                "select": "id",
+                "limit": "1",
+            },
+        )
+        if not threads:
+            return False
+        tid = threads[0]["id"]
+        holds = await self._request(
+            "GET",
+            "teleops_hold_queue",
+            params={
+                "workspace_id": f"eq.{workspace_id}",
+                "thread_id": f"eq.{tid}",
+                "status": "eq.PENDING",
+                "select": "id",
+                "limit": "1",
+            },
+        )
+        return bool(holds)
 
     async def get_hold_item(self, workspace_id: str, hold_id: str) -> HoldItemRecord | None:
         rows = await self._request(

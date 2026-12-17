@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import ipaddress
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +34,21 @@ def _sanitize_session_key(raw_key: str | None) -> str:
         return "demo-default"
     cleaned = "".join(ch for ch in raw_key.strip() if ch.isalnum() or ch in "-_")
     return cleaned[:64] or "demo-default"
+
+
+def _extract_client_ip(request: Request) -> str:
+    """Extract a validated client IP from reverse-proxy headers or socket peer."""
+    for header_name in ("x-forwarded-for", "x-real-ip"):
+        raw = request.headers.get(header_name, "").strip()
+        if not raw:
+            continue
+        first_hop = raw.split(",")[0].strip()
+        try:
+            ipaddress.ip_address(first_hop)
+            return first_hop
+        except ValueError:
+            continue
+    return request.client.host if request.client else "127.0.0.1"
 
 
 def _csv_safe_cell(value: Any) -> str:
@@ -125,7 +143,7 @@ def create_app(storage: StorageBackend | None = None) -> FastAPI:
         x_gemini_api_key: str | None = Header(default=None),
     ) -> JSONResponse:
         session_key = _sanitize_session_key(x_teleops_session)
-        client_ip = request.client.host if request.client else "127.0.0.1"
+        client_ip = _extract_client_ip(request)
         result = await service.process_customer_message(
             session_key=session_key,
             chat_id=payload.chat_id,
@@ -138,6 +156,54 @@ def create_app(storage: StorageBackend | None = None) -> FastAPI:
             byok_gemini_key=x_gemini_api_key,
         )
         return JSONResponse(content=result)
+
+    @app.post("/api/telegram/simulate-webhook")
+    async def simulate_telegram_webhook(
+        payload: ChatSendRequest,
+        request: Request,
+        x_teleops_session: str | None = Header(default=None),
+    ) -> JSONResponse:
+        """Build a Telegram Bot API Update object and route it through process_webhook_update."""
+        session_key = _sanitize_session_key(x_teleops_session)
+        update_id = int(time.time() * 1000) % 2_000_000_000
+        parts = payload.customer_name.split(maxsplit=1)
+        first_name = parts[0]
+        last_name = parts[1] if len(parts) > 1 else None
+        username = payload.customer_handle.lstrip("@")
+        chat_num = (
+            int(hashlib.sha256(payload.chat_id.encode()).hexdigest()[:8], 16) % 900_000_000
+            + 100_000_000
+        )
+        user_num = (
+            int(hashlib.sha256(payload.customer_id.encode()).hexdigest()[:8], 16) % 900_000_000
+            + 100_000_000
+        )
+        telegram_update: dict[str, Any] = {
+            "update_id": update_id,
+            "message": {
+                "message_id": update_id % 1_000_000,
+                "date": int(time.time()),
+                "chat": {"id": chat_num, "type": "private"},
+                "from": {
+                    "id": user_num,
+                    "is_bot": False,
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "username": username,
+                },
+                "text": payload.message,
+            },
+        }
+        result = await process_webhook_update(
+            telegram_update, service=service, session_key=session_key
+        )
+        return JSONResponse(
+            content={
+                "telegram_update": telegram_update,
+                "client_ip": _extract_client_ip(request),
+                "result": result,
+            }
+        )
 
     @app.post("/api/hold/resolve")
     async def hold_resolve(

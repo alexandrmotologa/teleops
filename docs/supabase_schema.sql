@@ -113,6 +113,7 @@ create table if not exists public.teleops_hold_queue (
   intent text not null,
   gate_reason text not null,
   requested_amount_usd numeric(10, 2),
+  requested_new_address text,
   financial_impact_usd numeric(10, 2) not null default 0.00,
   suggested_reply text not null,
   final_reply text,

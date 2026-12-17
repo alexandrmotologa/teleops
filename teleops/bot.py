@@ -151,6 +151,41 @@ def build_router(service: TeleOpsService, session_key: str = "demo-default") -> 
         if reply:
             await message.answer(reply)
 
+    @router.callback_query(F.data.startswith("status:"))
+    async def handle_status_callback(callback: CallbackQuery) -> None:
+        data = callback.data or ""
+        order_ref = data.split(":", 1)[1] if ":" in data else ""
+        query = (
+            f"Check order status for {order_ref}"
+            if order_ref and order_ref != "latest"
+            else "Check my latest order status"
+        )
+        if callback.message is None:
+            await callback.answer("Unable to resolve chat context.")
+            return
+        chat_id = str(callback.message.chat.id)
+        user = callback.from_user
+        cust_id = f"tg_{user.id}" if user else f"tg_{chat_id}"
+        cust_name = (
+            " ".join(p for p in (user.first_name, user.last_name) if p)
+            if user
+            else "Telegram User"
+        ) or "Telegram User"
+        cust_handle = f"@{user.username}" if user and user.username else f"@tg_{chat_id}"
+        res = await service.process_customer_message(
+            session_key=session_key,
+            chat_id=chat_id,
+            customer_id=cust_id,
+            customer_name=cust_name,
+            customer_handle=cust_handle,
+            message_text=query,
+            source="telegram_polling",
+        )
+        reply = res.get("bot_message", {}).get("body")
+        if reply:
+            await callback.message.answer(reply)
+        await callback.answer("Order status updated.")
+
     return router
 
 
@@ -161,6 +196,35 @@ async def process_webhook_update(
 ) -> dict:
     """Validate and execute a Telegram Bot API Update JSON payload via aiogram + TeleOpsService."""
     update = Update.model_validate(payload)
+
+    if (
+        update.callback_query
+        and update.callback_query.data
+        and update.callback_query.data.startswith("status:")
+    ):
+        cq = update.callback_query
+        order_ref = cq.data.split(":", 1)[1] if ":" in cq.data else ""
+        query = (
+            f"Check order status for {order_ref}"
+            if order_ref and order_ref != "latest"
+            else "Check my latest order status"
+        )
+        chat_id = str(cq.message.chat.id) if cq.message else str(cq.from_user.id)
+        user = cq.from_user
+        cust_name = (
+            " ".join(p for p in (user.first_name, user.last_name) if p) or "Telegram User"
+        )
+        cust_handle = f"@{user.username}" if user.username else f"@tg_{user.id}"
+        return await service.process_customer_message(
+            session_key=session_key,
+            chat_id=chat_id,
+            customer_id=f"tg_{user.id}",
+            customer_name=cust_name,
+            customer_handle=cust_handle,
+            message_text=query,
+            source="telegram_webhook",
+            telegram_update_id=update.update_id,
+        )
 
     if (
         update.callback_query

@@ -197,6 +197,14 @@ class TeleOpsService:
             orders_by_id.get(evaluation.order_id.upper()) if evaluation.order_id else None
         )
 
+        # Preserve NEEDS_OPERATOR_APPROVAL on the thread if a pending hold already exists
+        # and the new message is an informational follow-up (such as Check Order).
+        thread_fsm_state = evaluation.fsm_state
+        if not evaluation.hold_required:
+            has_pending = await self.storage.has_pending_hold_for_chat(ws_id, chat_id)
+            if has_pending:
+                thread_fsm_state = FsmState.NEEDS_OPERATOR_APPROVAL
+
         thread: ThreadRecord = await self.storage.upsert_thread(
             workspace_id=ws_id,
             chat_id=chat_id,
@@ -204,7 +212,7 @@ class TeleOpsService:
             customer_name=customer_name,
             customer_handle=customer_handle,
             source=source,
-            fsm_state=evaluation.fsm_state,
+            fsm_state=thread_fsm_state,
             last_order_id=evaluation.order_id,
         )
 
@@ -252,6 +260,7 @@ class TeleOpsService:
                 intent=evaluation.intent,
                 gate_reason=evaluation.gate_reason,
                 requested_amount_usd=evaluation.requested_amount_usd,
+                requested_new_address=evaluation.requested_new_address,
                 financial_impact_usd=evaluation.financial_impact_usd,
                 suggested_reply=suggested,
             )
@@ -398,16 +407,22 @@ class TeleOpsService:
                 last_order_id=resolved_hold.order_id,
             )
 
-        if (
-            req.action == "approve"
-            and resolved_hold.order_id
-            and resolved_hold.intent == IntentType.REFUND_REPLACEMENT
-        ):
-            await self.storage.update_order_fields(
-                workspace_id=ws_id,
-                order_id=resolved_hold.order_id,
-                status=OrderStatus.REFUNDED,
-            )
+        if req.action == "approve" and resolved_hold.order_id:
+            if resolved_hold.intent == IntentType.REFUND_REPLACEMENT:
+                await self.storage.update_order_fields(
+                    workspace_id=ws_id,
+                    order_id=resolved_hold.order_id,
+                    status=OrderStatus.REFUNDED,
+                )
+            elif (
+                resolved_hold.intent == IntentType.ADDRESS_CHANGE
+                and resolved_hold.requested_new_address
+            ):
+                await self.storage.update_order_fields(
+                    workspace_id=ws_id,
+                    order_id=resolved_hold.order_id,
+                    shipping_address=resolved_hold.requested_new_address,
+                )
 
         operator_msg = await self.storage.insert_message(
             workspace_id=ws_id,

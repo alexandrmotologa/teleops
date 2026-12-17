@@ -123,6 +123,19 @@ def evaluate_ticket(
 
     if order is None:
         trace.append(FsmState.AUTO_RESOLVED)
+        if extracted.reason == "policy_question":
+            return FsmEvaluationResult(
+                fsm_state=FsmState.AUTO_RESOLVED,
+                intent=IntentType.GENERAL_SUPPORT,
+                gate_reason=GateReason.NONE,
+                reply_text=(
+                    f"Returns are auto-approved within {settings.within_return_window_days} days "
+                    f"of delivery up to ${settings.auto_approve_max_usd:.2f}. Higher amounts or "
+                    "older deliveries go to a support operator for review."
+                ),
+                hold_required=False,
+                state_trace=trace,
+            )
         return FsmEvaluationResult(
             fsm_state=FsmState.AUTO_RESOLVED,
             intent=extracted.intent,
@@ -217,6 +230,7 @@ def evaluate_ticket(
                 + (f" ({extracted.new_address})." if extracted.new_address else ".")
             ),
             hold_required=True,
+            requested_new_address=extracted.new_address,
             state_trace=trace,
         )
 
@@ -338,6 +352,21 @@ def evaluate_ticket(
         )
 
     trace.append(FsmState.AUTO_RESOLVED)
+    if extracted.reason == "policy_question":
+        return FsmEvaluationResult(
+            fsm_state=FsmState.AUTO_RESOLVED,
+            intent=IntentType.GENERAL_SUPPORT,
+            gate_reason=GateReason.NONE,
+            order_id=order.order_id,
+            reply_text=(
+                f"For {order.order_id} (${order.total_usd:.2f}), returns are auto-approved within "
+                f"{settings.within_return_window_days} days of delivery up to "
+                f"${settings.auto_approve_max_usd:.2f}. Higher amounts or VIP orders are reviewed "
+                "by a support operator."
+            ),
+            hold_required=False,
+            state_trace=trace,
+        )
     return FsmEvaluationResult(
         fsm_state=FsmState.AUTO_RESOLVED,
         intent=IntentType.GENERAL_SUPPORT,

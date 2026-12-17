@@ -149,3 +149,118 @@ def test_vercel_rewrite_path_middleware() -> None:
     resp = client.get("/api/index.py?__vercel_path=/api/health")
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
+
+
+def test_address_change_hold_approval_updates_shipping_address(tmp_path: Path) -> None:
+    storage = SqliteStorage(str(tmp_path / "addr_hold.db"))
+    app = create_app(storage=storage)
+    client = TestClient(app)
+    headers = {"X-TeleOps-Session": "addr-test"}
+
+    send_resp = client.post(
+        "/api/chat/send",
+        headers=headers,
+        json={
+            "chat_id": "sim_sofia_303",
+            "customer_id": "tg_sofia_303",
+            "customer_name": "Sofia Lindqvist",
+            "customer_handle": "@sofia_lind",
+            "message": "Change delivery address for ORD-8061 to Kungsgatan 12, Stockholm",
+        },
+    )
+    assert send_resp.status_code == 200
+    hold_id = send_resp.json()["hold_item"]["id"]
+    assert send_resp.json()["hold_item"]["requested_new_address"] == "Kungsgatan 12, Stockholm"
+
+    approve_resp = client.post(
+        "/api/hold/resolve",
+        headers=headers,
+        json={
+            "hold_id": hold_id,
+            "action": "approve",
+            "reply_text": "Carrier intercept approved for Kungsgatan 12, Stockholm.",
+        },
+    )
+    assert approve_resp.status_code == 200
+
+    ws = client.get("/api/workspace", headers=headers).json()
+    ord_8061 = next(o for o in ws["orders"] if o["order_id"] == "ORD-8061")
+    assert ord_8061["shipping_address"] == "Kungsgatan 12, Stockholm"
+
+
+def test_check_order_followup_preserves_pending_hold_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "cb-secret")
+    app = create_app(storage=MemoryStorage())
+    client = TestClient(app)
+    headers = {"X-TeleOps-Session": "pending-preserve"}
+
+    hold_resp = client.post(
+        "/api/chat/send",
+        headers=headers,
+        json={
+            "chat_id": "sim_elena_101",
+            "customer_id": "tg_elena_101",
+            "customer_name": "Elena Ionescu",
+            "customer_handle": "@elena_ionescu",
+            "message": "Order #ORD-8042 monitor cracked, refund $290 to my card",
+        },
+    )
+    assert hold_resp.json()["thread"]["fsm_state"] == "NEEDS_OPERATOR_APPROVAL"
+
+    followup = client.post(
+        "/api/chat/send",
+        headers=headers,
+        json={
+            "chat_id": "sim_elena_101",
+            "customer_id": "tg_elena_101",
+            "customer_name": "Elena Ionescu",
+            "customer_handle": "@elena_ionescu",
+            "message": "Check order status for ORD-8042",
+        },
+    )
+    assert followup.status_code == 200
+    assert followup.json()["thread"]["fsm_state"] == "NEEDS_OPERATOR_APPROVAL"
+
+    cb_resp = client.post(
+        "/api/telegram/webhook",
+        headers={
+            "X-Telegram-Bot-Api-Secret-Token": "cb-secret",
+            "X-TeleOps-Session": "pending-preserve",
+        },
+        json={
+            "update_id": 99123,
+            "callback_query": {
+                "id": "cbq-1",
+                "from": {"id": 101, "is_bot": False, "first_name": "Elena"},
+                "chat_instance": "ci-1",
+                "data": "status:ORD-8042",
+            },
+        },
+    )
+    assert cb_resp.status_code == 200
+    assert cb_resp.json()["deduplicated"] is False
+
+
+def test_simulated_webhook_and_forwarded_ip_header() -> None:
+    app = create_app(storage=MemoryStorage())
+    client = TestClient(app)
+    resp = client.post(
+        "/api/telegram/simulate-webhook",
+        headers={
+            "X-TeleOps-Session": "sim-wh-test",
+            "X-Forwarded-For": "203.0.113.42, 10.0.0.1",
+        },
+        json={
+            "chat_id": "tg_webhook_sim_901",
+            "customer_id": "tg_webhook_sim_901",
+            "customer_name": "Telegram Webhook Tester",
+            "customer_handle": "@tg_webhook_sim",
+            "message": "Order #ORD-9910 monitor cracked, refund $140",
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["client_ip"] == "203.0.113.42"
+    assert body["result"]["hold_item"]["gate_reason"] == "ORDER_NOT_FOUND"
