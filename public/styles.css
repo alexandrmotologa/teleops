@@ -1119,6 +1119,11 @@ textarea:focus-visible {
     padding: 12px 10px 20px;
   }
 
+  .telegram-pane {
+    max-height: 520px;
+    min-height: 400px;
+  }
+
   .header-actions {
     width: 100%;
   }
