@@ -19,6 +19,6 @@ TeleOps processes inbound customer support and order requests from Telegram and 
    - **Address changes:** Permitted automatically only when `order.status == "PACKING"` and a destination address is supplied. Orders in `IN_TRANSIT` or `DELIVERED` move to `NEEDS_OPERATOR_APPROVAL`.
    - **Refund and replacement requests:** Capped at `auto_approve_max_usd` (default `$50.00`) and `within_return_window_days` (default `14` days from `delivered_at`). Requests omitting a dollar sum default to `order.total_usd`. Requests above the cap, outside the window, for unknown or mismatched orders, for already refunded orders, or for VIP orders hold for operator approval.
 5. **Storage & RLS (`teleops/storage.py`)**
-   State persists in isolated `teleops_*` tables inside Supabase Postgres (`testeazycode` project) protected by `teleops_internal.verify_server_secret()` RLS policies. Local tests and offline runs can use SQLite or in-memory storage.
+   State persists in isolated `teleops_*` tables inside Supabase Postgres protected by `teleops_internal.verify_server_secret()` RLS policies. Local tests and offline runs can use SQLite or in-memory storage.
 6. **Outbound Security (`teleops/security.py`)**
    Telegram webhook headers are checked with `hmac.compare_digest`. Optional escalation webhooks are filtered against private, loopback, link-local, and metadata IP ranges to block SSRF.

@@ -12,15 +12,14 @@ Small and mid-sized businesses run customer orders, delivery updates, returns, a
 2. **Unsafe auto-replies on refunds/overrides:** Naive chatbots either hallucinate refund promises beyond company policy or execute irreversible credits without human sign-off.
 3. **Disconnected bot and back-office state:** Agents answer in Telegram without a shared SLA queue, audit log, or database sync across operators.
 
-### 1.2 Ecosystem Audit Across `B:\workgit` (0% Overlap)
-An audit of existing repositories in `B:\workgit` confirms zero functional duplication:
-- `routereply`: Node.js 22 (Fastify + SQLite + MTProto) outbound vacancy ingestion and freelance outreach copilot that monitors Telegram job channels, scores job posts against CV personas, and queues manual outbound DMs.
-- `convosim`: Offline adversarial simulator testing chatbot resistance against synthetic customer personas.
-- `pocketops`: Native Android (Kotlin + Jetpack Compose) mobile approval hub paired with a Go webhook relay for generic n8n alerts.
-- `call2ops`: Multi-speaker call transcript compiler targeting CRM, Linear, and n8n action payloads.
-- `event-driven-order-engine`: Internal event-bus order processing state engine without Telegram ingress or conversational NLP.
-- `n8n-enterprise-ai-pack`: n8n AP invoice matching workflows with Slack approval alerts.
-- `teleops` (this project): Python 3.12 (`FastAPI` + `aiogram 3` + `Pydantic v2`) inbound Telegram customer operations and order support engine backed by isolated `teleops_*` tables in Supabase Postgres (`testeazycode` org). Messages enter either from a real Telegram Bot (webhook or long-polling when `TELEGRAM_BOT_TOKEN` is configured) or via the live Split-Screen Telegram Simulator in the Vercel Operator Console. Each request passes through deterministic policy and refund-threshold FSM rules, triggers `NEEDS_OPERATOR_APPROVAL` on policy exceptions, and sends signed `InlineKeyboard` or operator-approved replies back to the customer thread.
+### 1.2 Ecosystem Positioning (0% Overlap)
+Positioned against companion repositories with zero functional duplication:
+- [routereply](https://github.com/alexandrmotologa/routereply): Node.js 22 (Fastify + SQLite + MTProto) outbound vacancy ingestion and freelance outreach copilot that monitors Telegram job channels, scores job posts against CV personas, and queues manual outbound DMs.
+- [convosim](https://github.com/alexandrmotologa/convosim): Offline adversarial simulator testing chatbot resistance against synthetic customer personas.
+- [pocketops](https://github.com/alexandrmotologa/pocketops): Native Android (Kotlin + Jetpack Compose) mobile approval hub paired with a Go webhook relay for generic n8n alerts.
+- [event-driven-order-engine](https://github.com/alexandrmotologa/event-driven-order-engine): Internal event-bus order processing state engine without Telegram ingress or conversational NLP.
+- [n8n-enterprise-ai-pack](https://github.com/alexandrmotologa/n8n-enterprise-ai-pack): n8n AP invoice matching workflows with Slack approval alerts.
+- `teleops` (this project): Python 3.12 (`FastAPI` + `aiogram 3` + `Pydantic v2`) inbound Telegram customer operations and order support engine backed by isolated `teleops_*` tables in Supabase Postgres. Messages enter either from a real Telegram Bot (webhook or long-polling when `TELEGRAM_BOT_TOKEN` is configured) or via the live Split-Screen Telegram Simulator in the Vercel Operator Console. Each request passes through deterministic policy and refund-threshold FSM rules, triggers `NEEDS_OPERATOR_APPROVAL` on policy exceptions, and sends signed `InlineKeyboard` or operator-approved replies back to the customer thread.
 
 ### 1.3 Portfolio, GitHub and LinkedIn Positioning
 - GitHub metadata coupling (12 topics across 4 dimensions):
@@ -108,13 +107,13 @@ Every incoming Telegram ticket transitions strictly through validated FSM states
 
 - **Language:** Clean English-only Operator Console UI (`EN`), while the customer message parser cleanly handles **EN and RO** customer inputs with deterministic fallback.
 - **Responsive & WCAG 2.1 AA:** Verified on Vercel live across `320px` to `1920px` (on `<1024px`, crisp `[Telegram Chat | Operator Queue]` segmented view toggle prevents squeezing split columns) + `accesslumens` (`0` Critical/Serious issues).
-- **Supabase Persistence:** Isolated `teleops_*` tables inside `testeazycode` (`testeazycode-apps` / `sudzuehzbxdtnhyhgrxn`) with RLS + per-session workspace state.
-- **Portfolio Integration:** Deploy live to Vercel, capture real desktop split-screen + mobile screenshots & demo GIF (`docs/images/teleops_demo.gif`), sync `mtlg-site` + `mtlglabs-space`, and broadcast via `B:\workgit\broadcast_x.js`.
+- **Supabase Persistence:** Isolated `teleops_*` tables in Supabase Postgres with RLS + per-session workspace state.
+- **Release Artifact:** Deploy live to Vercel, and capture real desktop split-screen + mobile screenshots and demo GIF (`docs/images/teleops_demo.gif`).
 
 ## 6. Directory Structure
 
 ```text
-B:\workgit\teleops\
+teleops/
 ├── api/
 │   └── index.py                             # Vercel ASGI entrypoint wrapping FastAPI app
 ├── teleops/
@@ -155,5 +154,5 @@ B:\workgit\teleops\
    - Implement FastAPI routes, Telegram webhook verification, `aiogram` inline keyboards, per-IP rate limits, anti-SSRF webhook dispatch, and `teleops_*` Supabase schema.
 3. **Phase 3: Split-Screen Messenger + Operator Console (`public/`)**
    - Build responsive Telegram-vs-Operator split interface, Order Ledger & RFC-4180 CSV export, Policy Rules modal (Escape/backdrop close), and clear toast/loader feedback.
-4. **Phase 4: Live Vercel Verification, Media & Portfolio Sync**
-   - Run `pytest`, `ruff check`, deploy live to Vercel, verify end-to-end customer message -> `HUMAN_HOLD` -> operator approval -> live reply persistence, run Playwright 6-viewport responsive check + `accesslumens`, generate logo/screenshots/demo GIF (`docs/images/teleops_demo.gif`), sync `mtlg-site` + `mtlglabs-space`, and broadcast via `B:\workgit\broadcast_x.js`.
+4. **Phase 4: Live Vercel Verification, Media & Release**
+   - Run `pytest`, `ruff check`, deploy live to Vercel, verify end-to-end customer message -> `HUMAN_HOLD` -> operator approval -> live reply persistence, run Playwright 6-viewport responsive check + `accesslumens`, and generate logo/screenshots/demo GIF (`docs/images/teleops_demo.gif`).

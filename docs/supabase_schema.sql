@@ -1,4 +1,4 @@
--- TeleOps isolated schema for Supabase Postgres (testeazycode project)
+-- TeleOps isolated schema for Supabase Postgres
 -- Run once to provision tables, indexes, private secret config, and RLS policies.
 
 create schema if not exists teleops_internal;

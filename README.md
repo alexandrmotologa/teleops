@@ -25,14 +25,13 @@ TeleOps receives inbound customer support and order requests from Telegram (eith
 
 ## Ecosystem Positioning (0% Overlap)
 
-Within `B:\workgit`, TeleOps occupies a distinct operational boundary:
+TeleOps occupies a distinct operational boundary relative to companion projects:
 
-- `routereply`: Node.js 22 (Fastify + SQLite + MTProto) outbound vacancy ingestion and freelance outreach copilot for Telegram job channels.
-- `convosim`: Offline adversarial simulator evaluating chatbot resistance against synthetic customer personas.
-- `pocketops`: Native Android Kotlin approval app paired with a Go relay for generic n8n alerts.
-- `call2ops`: Multi-speaker call transcript compiler targeting CRM, Linear, and n8n payloads.
-- `event-driven-order-engine`: Internal event-bus order processing engine without Telegram ingress.
-- `n8n-enterprise-ai-pack`: n8n AP invoice workflows with Slack approval alerts.
+- [routereply](https://github.com/alexandrmotologa/routereply): Node.js 22 (Fastify + SQLite + MTProto) outbound vacancy ingestion and freelance outreach copilot for Telegram job channels.
+- [convosim](https://github.com/alexandrmotologa/convosim): Offline adversarial simulator evaluating chatbot resistance against synthetic customer personas.
+- [pocketops](https://github.com/alexandrmotologa/pocketops): Native Android Kotlin approval app paired with a Go relay for generic n8n alerts.
+- [event-driven-order-engine](https://github.com/alexandrmotologa/event-driven-order-engine): Internal event-bus order processing engine without Telegram ingress.
+- [n8n-enterprise-ai-pack](https://github.com/alexandrmotologa/n8n-enterprise-ai-pack): n8n AP invoice workflows with Slack approval alerts.
 - `teleops`: Inbound Telegram customer support and order operations engine combining a real `aiogram 3` bot, a split-screen Telegram simulator, deterministic refund and address-change policy gates, and a Supabase Postgres Human-in-the-Loop approval queue.
 
 ## Core Capabilities
